@@ -38,6 +38,41 @@ void main() {
       expect(order.total, order.partsSubtotal + order.laborSubtotal);
     });
 
+    test('cliente cria solicitação vinculada somente ao próprio veículo', () {
+      final order = store.createClientRequest(
+        clientId: 'c1',
+        vehicleId: 'v1',
+        reportedDefect: 'Barulho ao frear',
+      );
+      expect(order.vehicleId, 'v1');
+      expect(order.laborSubtotal, 0);
+      expect(store.ordersForClient('c1').any((item) => item.id == order.id), isTrue);
+      expect(() => store.createClientRequest(clientId: 'c1', vehicleId: 'v2', reportedDefect: 'Teste'), throwsA(isA<StateError>()));
+    });
+
+    test('não permite aprovar uma solicitação sem orçamento', () {
+      final order = store.createClientRequest(clientId: 'c1', vehicleId: 'v1', reportedDefect: 'Ruído no motor');
+      expect(() => store.approveQuoteAndStart(order.id), throwsA(isA<StateError>()));
+      expect(order.status, OrderStatus.awaitingApproval);
+    });
+
+    test('cliente pode conversar e recusar um orçamento aguardando aprovação', () {
+      final order = store.orders.first;
+      store.sendMessage(orderId: order.id, senderName: 'Cliente', senderRole: 'client', message: 'Tenho uma dúvida.');
+      store.declineQuote(order.id, 'Quero conversar sobre o valor.');
+      expect(store.messagesForOrder(order.id).last.message, contains('Não aprovei o orçamento'));
+      expect(order.quoteDeclined, isTrue);
+      expect(store.updatesForOrder(order.id).any((item) => item.title == 'Orçamento recusado'), isTrue);
+    });
+
+    test('mecânico define a mão de obra antes da aprovação', () {
+      final order = store.createClientRequest(clientId: 'c1', vehicleId: 'v1', reportedDefect: 'Revisão');
+      store.setLaborSubtotal(order.id, 150);
+      expect(order.total, 150);
+      store.approveQuoteAndStart(order.id);
+      expect(() => store.setLaborSubtotal(order.id, 200), throwsA(isA<StateError>()));
+    });
+
     test('só permite concluir a OS depois da aprovação e da quitação', () {
       final order = store.createOrder(vehicleId: 'v1', reportedDefect: 'Revisão', laborSubtotal: 50);
       store.addPartToOrder(orderId: order.id, partId: 'p2', quantity: 1);

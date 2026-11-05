@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/client.dart';
+import '../models/order_activity.dart';
 import '../models/part.dart';
 import '../models/service_order.dart';
 import '../models/vehicle.dart';
@@ -17,6 +18,8 @@ class AppStore extends ChangeNotifier {
   final List<Vehicle> vehicles = [];
   final List<Part> parts = [];
   final List<ServiceOrder> orders = [];
+  final Map<String, List<OrderMessage>> _messages = {};
+  final Map<String, List<OrderUpdate>> _updates = {};
   int _sequence = 100;
 
   void _seedDemoData() {
@@ -49,10 +52,88 @@ class AppStore extends ChangeNotifier {
     // A amostra demonstra o fluxo de OS; o estoque é ajustado para refletir a peça já reservada.
     parts.firstWhere((part) => part.id == 'p1').stock -= 1;
     orders.add(order);
+    _addUpdate(order.id, 'Solicitação recebida', 'A oficina recebeu a solicitação e está analisando o atendimento.', 'Sistema');
+    _addUpdate(order.id, 'Orçamento preparado', 'O orçamento demonstrativo está disponível para consulta do cliente.', 'Oficina');
+    sendMessage(
+      orderId: order.id,
+      senderName: 'AutoFix Pro',
+      senderRole: 'staff',
+      message: 'Olá, Mariana! Recebemos seu veículo. Você pode acompanhar esta ordem e conversar conosco por aqui.',
+    );
+    sendMessage(
+      orderId: order.id,
+      senderName: 'Mariana Costa',
+      senderRole: 'client',
+      message: 'Olá! Gostaria de acompanhar o orçamento e o andamento do serviço.',
+    );
   }
 
   String _newId(String prefix) => '$prefix-${DateTime.now().microsecondsSinceEpoch}-${++_sequence}';
   String _newProtocol() => 'OS-${DateTime.now().year}-${(++_sequence).toString().padLeft(3, '0')}';
+
+  List<OrderMessage> messagesForOrder(String orderId) => List.unmodifiable(_messages[orderId] ?? const []);
+
+  List<OrderUpdate> updatesForOrder(String orderId) => List.unmodifiable(_updates[orderId] ?? const []);
+
+  List<ServiceOrder> ordersForClient(String clientId) {
+    final vehicleIds = vehicles.where((vehicle) => vehicle.clientId == clientId).map((vehicle) => vehicle.id).toSet();
+    return orders.where((order) => vehicleIds.contains(order.vehicleId)).toList()
+      ..sort((a, b) => b.openedAt.compareTo(a.openedAt));
+  }
+
+  void _addUpdate(String orderId, String title, String description, String actor) {
+    final updates = _updates.putIfAbsent(orderId, () => []);
+    updates.add(OrderUpdate(
+      id: _newId('upd'),
+      serviceOrderId: orderId,
+      title: title,
+      description: description,
+      actor: actor,
+      createdAt: DateTime.now(),
+    ));
+    notifyListeners();
+  }
+
+  void sendMessage({
+    required String orderId,
+    required String senderName,
+    required String senderRole,
+    required String message,
+  }) {
+    if (message.trim().isEmpty) throw StateError('Digite uma mensagem.');
+    if (orders.every((order) => order.id != orderId)) throw StateError('Ordem de serviço não encontrada.');
+    final messages = _messages.putIfAbsent(orderId, () => []);
+    messages.add(OrderMessage(
+      id: _newId('msg'),
+      serviceOrderId: orderId,
+      senderName: senderName.trim(),
+      senderRole: senderRole,
+      message: message.trim(),
+      sentAt: DateTime.now(),
+    ));
+    notifyListeners();
+  }
+
+  ServiceOrder createClientRequest({required String clientId, required String vehicleId, required String reportedDefect}) {
+    final matchingVehicles = vehicles.where((item) => item.id == vehicleId && item.clientId == clientId);
+    if (matchingVehicles.isEmpty) throw StateError('Selecione um veículo cadastrado na sua conta.');
+    final order = createOrder(vehicleId: vehicleId, reportedDefect: reportedDefect, laborSubtotal: 0);
+    _addUpdate(order.id, 'Solicitação enviada', 'O cliente enviou uma solicitação e aguarda a avaliação da oficina.', 'Cliente');
+    sendMessage(orderId: order.id, senderName: 'Cliente', senderRole: 'client', message: 'Olá! Abri esta solicitação: ${reportedDefect.trim()}');
+    return order;
+  }
+
+  void declineQuote(String orderId, String reason) {
+    final order = orders.firstWhere((item) => item.id == orderId);
+    if (order.status != OrderStatus.awaitingApproval) throw StateError('Esta ordem não está aguardando aprovação.');
+    if (order.total <= 0) throw StateError('A oficina ainda não enviou um orçamento com valor.');
+    if (reason.trim().isEmpty) throw StateError('Informe o motivo da recusa ou converse com a oficina.');
+    order.quoteDeclined = true;
+    order.quoteDeclineReason = reason.trim();
+    _addUpdate(order.id, 'Orçamento recusado', 'O cliente recusou o orçamento: ${reason.trim()}', 'Cliente');
+    sendMessage(orderId: order.id, senderName: 'Cliente', senderRole: 'client', message: 'Não aprovei o orçamento. Motivo: ${reason.trim()}');
+    notifyListeners();
+  }
 
   Client? clientForVehicle(Vehicle vehicle) {
     for (final client in clients) {
@@ -115,6 +196,7 @@ class AppStore extends ChangeNotifier {
       laborSubtotal: laborSubtotal,
     );
     orders.insert(0, order);
+    _addUpdate(order.id, 'Ordem criada', 'A oficina registrou a ordem de serviço.', 'Oficina');
     notifyListeners();
     return order;
   }
@@ -133,10 +215,13 @@ class AppStore extends ChangeNotifier {
     order.items.add(OrderItem(partId: part.id, partName: part.name, quantity: quantity, unitPrice: part.salePrice));
     // Ao mudar os itens, uma aprovação anterior perde validade e precisa ser refeita.
     order.quoteApproved = false;
+    order.quoteDeclined = false;
+    order.quoteDeclineReason = '';
     order.approvedTotal = null;
     if (order.status == OrderStatus.inProgress || order.status == OrderStatus.waitingForParts) {
       order.status = OrderStatus.awaitingApproval;
     }
+    _addUpdate(order.id, 'Peça adicionada ao orçamento', '${part.name} • ${quantity} unidade(s) adicionada(s) à proposta.', 'Oficina');
     notifyListeners();
   }
 
@@ -144,18 +229,36 @@ class AppStore extends ChangeNotifier {
   void approveQuoteAndStart(String orderId) {
     final order = orders.firstWhere((item) => item.id == orderId);
     if (order.status != OrderStatus.awaitingApproval) throw StateError('A OS não está aguardando aprovação.');
+    if (order.total <= 0) throw StateError('A oficina ainda não enviou um orçamento com valor.');
+    if (order.quoteDeclined) throw StateError('O orçamento foi recusado e precisa ser revisado pela oficina.');
     order.approvedTotal = order.total;
     order.quoteApproved = true;
     for (final item in order.items) {
       item.approved = true;
     }
     order.status = OrderStatus.inProgress;
+    _addUpdate(order.id, 'Orçamento aprovado', 'O cliente aprovou o valor de ${money(order.total)} e o serviço pode começar.', 'Cliente');
     notifyListeners();
   }
 
   void setTechnicalReport(String orderId, String report) {
     final order = orders.firstWhere((item) => item.id == orderId);
     order.technicalReport = report.trim();
+    _addUpdate(order.id, 'Diagnóstico atualizado', report.trim().isEmpty ? 'O laudo técnico foi atualizado.' : report.trim(), 'Oficina');
+    notifyListeners();
+  }
+
+  void setLaborSubtotal(String orderId, double amount) {
+    if (amount < 0) throw StateError('A mão de obra não pode ter valor negativo.');
+    final order = orders.firstWhere((item) => item.id == orderId);
+    if (order.quoteApproved || order.status != OrderStatus.awaitingApproval) {
+      throw StateError('A mão de obra só pode ser alterada antes da aprovação do orçamento.');
+    }
+    order.laborSubtotal = amount;
+    order.quoteDeclined = false;
+    order.quoteDeclineReason = '';
+    order.approvedTotal = null;
+    _addUpdate(order.id, 'Orçamento atualizado', 'Mão de obra definida em ${money(amount)}. Total atual: ${money(order.total)}.', 'Oficina');
     notifyListeners();
   }
 
@@ -165,6 +268,7 @@ class AppStore extends ChangeNotifier {
       throw StateError('Somente uma OS em execução pode aguardar peças.');
     }
     order.status = OrderStatus.waitingForParts;
+    _addUpdate(order.id, 'Aguardando peças', 'A execução foi pausada enquanto a oficina aguarda peças.', 'Oficina');
     notifyListeners();
   }
 
@@ -175,6 +279,7 @@ class AppStore extends ChangeNotifier {
       throw StateError('A OS precisa estar em execução ou aguardando peças.');
     }
     order.status = OrderStatus.readyForDelivery;
+    _addUpdate(order.id, 'Pronta para entrega', 'O serviço foi finalizado e o veículo está pronto para retirada.', 'Oficina');
     notifyListeners();
   }
 
@@ -184,6 +289,7 @@ class AppStore extends ChangeNotifier {
     if (!order.quoteApproved) throw StateError('Aprove o orçamento antes de registrar o pagamento.');
     if (order.paidAmount + amount > order.total + 0.001) throw StateError('O pagamento não pode ultrapassar o total da OS.');
     order.paidAmount += amount;
+    _addUpdate(order.id, 'Pagamento registrado', 'Pagamento de ${money(amount)} registrado pela oficina.', 'Oficina');
     notifyListeners();
   }
 
@@ -194,6 +300,7 @@ class AppStore extends ChangeNotifier {
     if (order.pendingAmount > 0.009) throw StateError('Não é possível concluir: falta receber ${money(order.pendingAmount)}.');
     if (order.status != OrderStatus.readyForDelivery) throw StateError('Marque a OS como pronta para entrega antes de concluir.');
     order.status = OrderStatus.completedDelivered;
+    _addUpdate(order.id, 'Veículo entregue', 'A ordem de serviço foi concluída e o veículo foi entregue.', 'Oficina');
     notifyListeners();
   }
 

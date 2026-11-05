@@ -29,6 +29,8 @@ class ServiceOrder {
     this.approvedTotal,
     this.paidAmount = 0,
     this.quoteApproved = false,
+    this.quoteDeclined = false,
+    this.quoteDeclineReason = '',
   });
 
   final String id;
@@ -42,6 +44,8 @@ class ServiceOrder {
   double? approvedTotal;
   double paidAmount;
   bool quoteApproved;
+  bool quoteDeclined;
+  String quoteDeclineReason;
   final List<OrderItem> items = [];
 
   double get partsSubtotal => items.fold<double>(0, (sum, item) => sum + item.subtotal);

@@ -4,6 +4,7 @@ import '../data/app_store.dart';
 import '../models/part.dart';
 import '../models/service_order.dart';
 import '../models/vehicle.dart';
+import 'order_chat_dialog.dart';
 
 class OrdersPage extends StatelessWidget {
   const OrdersPage({super.key, required this.store});
@@ -63,7 +64,7 @@ class OrdersPage extends StatelessWidget {
       final vehicle = store.vehicleForOrder(order);
       final client = vehicle == null ? null : store.clientForVehicle(vehicle);
       return AlertDialog(
-        title: Row(children: [Expanded(child: Text(order.protocol)), const SizedBox(width: 8), _StatusChip(status: order.status)]),
+        title: Row(children: [Expanded(child: Text(order.protocol)), const SizedBox(width: 8), _StatusChip(status: order.status, label: order.total <= 0.009 && order.status == OrderStatus.awaitingApproval ? 'Solicitação recebida' : null)]),
         content: SizedBox(width: 560, child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           _detailLine('Cliente', client?.name ?? 'Não identificado'),
           _detailLine('Veículo', '${vehicle?.displayName ?? '-'} • ${vehicle?.plate ?? '-'}'),
@@ -88,11 +89,13 @@ class OrdersPage extends StatelessWidget {
           const SizedBox(height: 14),
           Wrap(spacing: 8, runSpacing: 8, children: [
             OutlinedButton.icon(onPressed: () => _editTechnicalReport(context, orderId, order.technicalReport, () => setDialogState(() {})), icon: const Icon(Icons.description_outlined), label: const Text('Editar laudo')),
+            if (order.status == OrderStatus.awaitingApproval && !order.quoteApproved) OutlinedButton.icon(onPressed: () => _editLaborDialog(context, orderId, order.laborSubtotal, () => setDialogState(() {})), icon: const Icon(Icons.attach_money), label: const Text('Definir mão de obra')),
+            OutlinedButton.icon(onPressed: () => showDialog<void>(context: context, builder: (_) => OrderChatDialog(store: store, orderId: orderId, senderName: 'Oficina', senderRole: 'staff')), icon: const Icon(Icons.forum_outlined), label: Text('Chat (${store.messagesForOrder(orderId).length})')),
             OutlinedButton.icon(onPressed: order.status == OrderStatus.completedDelivered || order.status == OrderStatus.canceled ? null : () => _showPaymentDialog(context, orderId, order.pendingAmount, () => setDialogState(() {})), icon: const Icon(Icons.payments_outlined), label: const Text('Registrar pagamento')),
           ]),
           const SizedBox(height: 8),
           if (order.status == OrderStatus.awaitingApproval)
-            SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: () => _perform(context, () => store.approveQuoteAndStart(orderId), () => setDialogState(() {})), icon: const Icon(Icons.check_circle_outline), label: const Text('Aprovar orçamento e iniciar'))),
+            Container(width: double.infinity, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: const Color(0xFFFFEDD5), borderRadius: BorderRadius.circular(10)), child: Text(order.total <= 0.009 ? 'Solicitação recebida. Avalie o veículo, registre o diagnóstico e monte o orçamento para o cliente.' : 'Orçamento enviado. A aprovação deve ser feita na área do cliente, usando a conta de demonstração.', style: const TextStyle(color: Color(0xFF9A3412), fontWeight: FontWeight.w700))),
           if (order.status == OrderStatus.inProgress)
             SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: () => _perform(context, () => store.setWaitingForParts(orderId), () => setDialogState(() {})), icon: const Icon(Icons.hourglass_empty), label: const Text('Marcar aguardando peças'))),
           if (order.status == OrderStatus.inProgress || order.status == OrderStatus.waitingForParts)
@@ -131,7 +134,7 @@ class OrdersPage extends StatelessWidget {
         const SizedBox(height: 12),
         TextFormField(controller: quantity, decoration: const InputDecoration(labelText: 'Quantidade', border: OutlineInputBorder()), keyboardType: TextInputType.number, validator: (value) { final parsed = int.tryParse(value ?? ''); if (parsed == null || parsed <= 0) return 'Informe uma quantidade maior que zero'; final selected = availableParts.firstWhere((part) => part.id == partId); if (parsed > selected.stock) return 'Estoque insuficiente (disponível: ${selected.stock})'; return null; }),
         const SizedBox(height: 8),
-        const Text('O estoque será debitado assim que a peça for incluída na ordem de serviço.'),
+        const Text('Nesta versão demonstrativa, o estoque é debitado ao incluir a peça na ordem de serviço.'),
       ]))),
       actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () {
         if (!formKey.currentState!.validate()) return;
@@ -173,6 +176,35 @@ class OrdersPage extends StatelessWidget {
     amount.dispose();
   }
 
+  Future<void> _editLaborDialog(BuildContext context, String orderId, double initial, VoidCallback refresh) async {
+    final amount = TextEditingController(text: initial.toStringAsFixed(2).replaceAll('.', ','));
+    final formKey = GlobalKey<FormState>();
+    await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('Definir mão de obra'),
+      content: SizedBox(width: 360, child: Form(key: formKey, child: TextFormField(
+        controller: amount,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: const InputDecoration(labelText: 'Valor da mão de obra (RS)', border: OutlineInputBorder()),
+        validator: (value) { final parsed = _parseOptional(value ?? ''); return parsed == null || parsed < 0 ? 'Informe um valor válido.' : null; },
+      ))),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')),
+        FilledButton(onPressed: () {
+          if (!formKey.currentState!.validate()) return;
+          try {
+            store.setLaborSubtotal(orderId, _parseOptional(amount.text)!);
+            Navigator.pop(dialogContext);
+            refresh();
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Valor da mão de obra atualizado.')));
+          } on StateError catch (error) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message.toString())));
+          }
+        }, child: const Text('Salvar')),
+      ],
+    ));
+    amount.dispose();
+  }
+
   Future<void> _editTechnicalReport(BuildContext context, String orderId, String initial, VoidCallback refresh) async {
     final report = TextEditingController(text: initial);
     await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
@@ -196,7 +228,7 @@ class _OrderCard extends StatelessWidget {
     final vehicle = store.vehicleForOrder(order);
     final client = vehicle == null ? null : store.clientForVehicle(vehicle);
     return Card(elevation: 0, margin: const EdgeInsets.only(bottom: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: theme.colorScheme.outlineVariant)), child: InkWell(borderRadius: BorderRadius.circular(14), onTap: onOpen, child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
-      Row(children: [CircleAvatar(backgroundColor: theme.colorScheme.primaryContainer, child: Icon(Icons.car_repair, color: theme.colorScheme.primary)), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${order.protocol} • ${vehicle?.plate ?? 'Sem placa'}', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)), const SizedBox(height: 4), Text('${client?.name ?? 'Cliente não identificado'} • ${vehicle?.displayName ?? 'Veículo não identificado'}', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant))])), _StatusChip(status: order.status)]),
+      Row(children: [CircleAvatar(backgroundColor: theme.colorScheme.primaryContainer, child: Icon(Icons.car_repair, color: theme.colorScheme.primary)), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${order.protocol} • ${vehicle?.plate ?? 'Sem placa'}', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)), const SizedBox(height: 4), Text('${client?.name ?? 'Cliente não identificado'} • ${vehicle?.displayName ?? 'Veículo não identificado'}', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant))])), _StatusChip(status: order.status, label: order.total <= 0.009 && order.status == OrderStatus.awaitingApproval ? 'Solicitação recebida' : null)]),
       const SizedBox(height: 12),
       Align(alignment: Alignment.centerLeft, child: Text(order.reportedDefect, maxLines: 2, overflow: TextOverflow.ellipsis)),
       const SizedBox(height: 12),
@@ -207,8 +239,9 @@ class _OrderCard extends StatelessWidget {
 }
 
 class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.status});
+  const _StatusChip({required this.status, this.label});
   final OrderStatus status;
+  final String? label;
   @override
   Widget build(BuildContext context) {
     final (background, foreground) = switch (status) {
@@ -219,7 +252,7 @@ class _StatusChip extends StatelessWidget {
       OrderStatus.completedDelivered => (const Color(0xFFDCFCE7), const Color(0xFF166534)),
       OrderStatus.canceled => (const Color(0xFFFEE2E2), const Color(0xFF991B1B)),
     };
-    return Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(18)), child: Text(status.label, style: TextStyle(color: foreground, fontWeight: FontWeight.w800, fontSize: 11)));
+    return Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(18)), child: Text(label ?? status.label, style: TextStyle(color: foreground, fontWeight: FontWeight.w800, fontSize: 11)));
   }
 }
 

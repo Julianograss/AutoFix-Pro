@@ -1,33 +1,30 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-
-import 'config/supabase_config.dart';
 
 import 'data/app_store.dart';
+import 'pages/client_portal_page.dart';
 import 'pages/customers_page.dart';
 import 'pages/dashboard_page.dart';
+import 'pages/login_page.dart';
 import 'pages/orders_page.dart';
 import 'pages/parts_page.dart';
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-
-  if (!SupabaseConfig.isConfigured) {
-    throw StateError(
-      'Configure a URL e a anon/public key em lib/config/supabase_config.dart.',
-    );
-  }
-
-  await Supabase.initialize(
-    url: SupabaseConfig.url,
-    anonKey: SupabaseConfig.anonKey,
-  );
-
+void main() {
   runApp(const AutoFixProApp());
 }
 
-class AutoFixProApp extends StatelessWidget {
+class AutoFixProApp extends StatefulWidget {
   const AutoFixProApp({super.key});
+
+  @override
+  State<AutoFixProApp> createState() => _AutoFixProAppState();
+}
+
+class _AutoFixProAppState extends State<AutoFixProApp> {
+  final AppStore _store = AppStore();
+  DemoUser? _currentUser;
+
+  void _login(DemoUser user) => setState(() => _currentUser = user);
+  void _logout() => setState(() => _currentUser = null);
 
   @override
   Widget build(BuildContext context) {
@@ -41,6 +38,7 @@ class AutoFixProApp extends StatelessWidget {
       onPrimaryContainer: navy,
       outlineVariant: const Color(0xFFDCE3EB),
     );
+
     return MaterialApp(
       title: 'AutoFix Pro',
       debugShowCheckedModeBanner: false,
@@ -54,20 +52,32 @@ class AutoFixProApp extends StatelessWidget {
         inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFD5DDE7))), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: navy, width: 1.5))),
         cardTheme: const CardThemeData(color: Colors.white, surfaceTintColor: Colors.white),
       ),
-      home: const AutoFixShell(),
+      home: _currentUser == null
+          ? LoginPage(onLogin: _login)
+          : _currentUser!.isClient
+              ? ClientPortalPage(store: _store, user: _currentUser!, onLogout: _logout)
+              : AutoFixShell(store: _store, user: _currentUser!, onLogout: _logout),
     );
+  }
+
+  @override
+  void dispose() {
+    _store.dispose();
+    super.dispose();
   }
 }
 
 class AutoFixShell extends StatefulWidget {
-  const AutoFixShell({super.key});
+  const AutoFixShell({super.key, required this.store, required this.user, required this.onLogout});
+  final AppStore store;
+  final DemoUser user;
+  final VoidCallback onLogout;
 
   @override
   State<AutoFixShell> createState() => _AutoFixShellState();
 }
 
 class _AutoFixShellState extends State<AutoFixShell> {
-  final AppStore _store = AppStore();
   int _selectedIndex = 0;
 
   static const _destinations = [
@@ -78,16 +88,16 @@ class _AutoFixShellState extends State<AutoFixShell> {
   ];
 
   Widget _selectedPage() => switch (_selectedIndex) {
-        0 => DashboardPage(store: _store, onOpenOrders: () => setState(() => _selectedIndex = 3), onOpenParts: () => setState(() => _selectedIndex = 1)),
-        1 => PartsPage(store: _store),
-        2 => CustomersPage(store: _store),
-        _ => OrdersPage(store: _store),
+        0 => DashboardPage(store: widget.store, onOpenOrders: () => setState(() => _selectedIndex = 3), onOpenParts: () => setState(() => _selectedIndex = 1)),
+        1 => PartsPage(store: widget.store),
+        2 => CustomersPage(store: widget.store),
+        _ => OrdersPage(store: widget.store),
       };
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: _store,
+      animation: widget.store,
       builder: (context, _) => LayoutBuilder(builder: (context, constraints) {
         final wide = constraints.maxWidth >= 900;
         return Scaffold(
@@ -99,8 +109,15 @@ class _AutoFixShellState extends State<AutoFixShell> {
               const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('AutoFix Pro', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)), Text('Gestão de oficina', style: TextStyle(fontSize: 11, color: Color(0xFFCBD5E1), fontWeight: FontWeight.w400))]),
             ]),
             actions: [
-              if (wide) Padding(padding: const EdgeInsets.only(right: 20), child: Row(children: [const Icon(Icons.account_circle_outlined, size: 21), const SizedBox(width: 8), const Text('Administrador')]))
-              else IconButton(tooltip: 'Administrador', onPressed: () {}, icon: const Icon(Icons.account_circle_outlined)),
+              PopupMenuButton<String>(
+                tooltip: 'Conta',
+                onSelected: (value) { if (value == 'logout') widget.onLogout(); },
+                itemBuilder: (_) => const [PopupMenuItem(value: 'logout', child: Row(children: [Icon(Icons.logout), SizedBox(width: 10), Text('Sair da conta')]))],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(children: [const Icon(Icons.account_circle_outlined, size: 21), const SizedBox(width: 8), Text(widget.user.name), const Icon(Icons.arrow_drop_down)]),
+                ),
+              ),
             ],
           ),
           body: wide
@@ -128,12 +145,6 @@ class _AutoFixShellState extends State<AutoFixShell> {
         );
       }),
     );
-  }
-
-  @override
-  void dispose() {
-    _store.dispose();
-    super.dispose();
   }
 }
 
