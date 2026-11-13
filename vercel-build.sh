@@ -32,8 +32,8 @@ flutter pub get
 
 # 6. Gera build de produção
 flutter build web --release \
-  --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-  --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+  --dart-define=SUPABASE_URL="https://aadwxblonbgyhpahwzfr.supabase.co" \
+  --dart-define=SUPABASE_ANON_KEY="sb_publishable_TDn908OknR9siH9OL-nN6Q_zObR4LU8"
 
 # 7. Verifica resultado
 test -f build/web/index.html
