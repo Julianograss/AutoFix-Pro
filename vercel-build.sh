@@ -27,13 +27,13 @@ fi
 flutter pub get
 
 # 5. Credenciais do Supabase (defina em Vercel > Settings > Environment Variables)
-: "${SUPABASE_URL:?Defina a variável de ambiente SUPABASE_URL}"
-: "${SUPABASE_ANON_KEY:?Defina a variável de ambiente SUPABASE_ANON_KEY}"
+: "${SUPABASE_URL:?https://aadwxblonbgyhpahwzfr.supabase.co}"
+: "${SUPABASE_ANON_KEY:?sb_publishable_TDn908OknR9siH9OL-nN6Q_zObR4LU8}"
 
 # 6. Gera build de produção
 flutter build web --release \
-  --dart-define=SUPABASE_URL="https://aadwxblonbgyhpahwzfr.supabase.co" \
-  --dart-define=SUPABASE_ANON_KEY="sb_publishable_TDn908OknR9siH9OL-nN6Q_zObR4LU8"
+  --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+  --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
 
 # 7. Verifica resultado
 test -f build/web/index.html
