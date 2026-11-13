@@ -1,25 +1,15 @@
 import 'package:flutter/material.dart';
 
-class DemoUser {
-  const DemoUser({
-    required this.name,
-    required this.email,
-    required this.role,
-    this.clientId,
-  });
-
-  final String name;
-  final String email;
-  final String role;
-  final String? clientId;
-
-  bool get isClient => role == 'client';
-}
+import '../models/app_user.dart';
+import '../services/auth_service.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key, required this.onLogin});
+  const LoginPage({super.key, required this.auth, required this.onLogin});
 
-  final ValueChanged<DemoUser> onLogin;
+  final AuthService auth;
+
+  /// Chamado após a autenticação; deve carregar os dados e abrir a área do usuário.
+  final Future<void> Function(AppUser user) onLogin;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -27,40 +17,42 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _signUpMode = false;
+  bool _busy = false;
   String? _error;
+  String? _info;
 
-  static const _accounts = <String, Map<String, String>>{
-    'admin@autofixpro.com': {
-      'password': 'admin123',
-      'name': 'Administrador',
-      'role': 'admin',
-    },
-    'cliente@autofixpro.com': {
-      'password': 'cliente123',
-      'name': 'Mariana Costa',
-      'role': 'client',
-      'clientId': 'c1',
-    },
-  };
-
-  void _login() {
-    if (!_formKey.currentState!.validate()) return;
-    final email = _emailController.text.trim().toLowerCase();
-    final account = _accounts[email];
-    if (account == null || account['password'] != _passwordController.text) {
-      setState(() => _error = 'E-mail ou senha incorretos.');
-      return;
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate() || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      if (_signUpMode) {
+        final message = await widget.auth.signUp(name: _nameController.text, email: _emailController.text, password: _passwordController.text);
+        if (!mounted) return;
+        setState(() {
+          _signUpMode = false;
+          _info = message;
+          _passwordController.clear();
+        });
+      } else {
+        final user = await widget.auth.signIn(_emailController.text, _passwordController.text);
+        await widget.onLogin(user);
+      }
+    } on StateError catch (error) {
+      if (mounted) setState(() => _error = error.message.toString());
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Não foi possível concluir. Verifique sua conexão e tente novamente.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-
-    widget.onLogin(DemoUser(
-      name: account['name']!,
-      email: email,
-      role: account['role']!,
-      clientId: account['clientId'],
-    ));
   }
 
   void _fillDemo(String email, String password) {
@@ -73,6 +65,7 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   void dispose() {
+    _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -114,8 +107,16 @@ class _LoginPageState extends State<LoginPage> {
                       const SizedBox(height: 16),
                       Text('AutoFix Pro', textAlign: TextAlign.center, style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900)),
                       const SizedBox(height: 5),
-                      Text('Entre para acessar sua área', textAlign: TextAlign.center, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                      Text(_signUpMode ? 'Crie sua conta de cliente' : 'Entre para acessar sua área', textAlign: TextAlign.center, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                       const SizedBox(height: 26),
+                      if (_signUpMode) ...[
+                        TextFormField(
+                          controller: _nameController,
+                          decoration: const InputDecoration(labelText: 'Nome completo', prefixIcon: Icon(Icons.person_outline)),
+                          validator: (value) => value == null || value.trim().isEmpty ? 'Informe seu nome.' : null,
+                        ),
+                        const SizedBox(height: 14),
+                      ],
                       TextFormField(
                         controller: _emailController,
                         keyboardType: TextInputType.emailAddress,
@@ -138,14 +139,32 @@ class _LoginPageState extends State<LoginPage> {
                         ),
                         validator: (value) => value == null || value.isEmpty ? 'Informe sua senha.' : null,
                         onChanged: (_) => setState(() => _error = null),
-                        onFieldSubmitted: (_) => _login(),
+                        onFieldSubmitted: (_) => _submit(),
                       ),
                       if (_error != null) ...[
                         const SizedBox(height: 12),
                         Text(_error!, style: TextStyle(color: theme.colorScheme.error, fontWeight: FontWeight.w600)),
                       ],
+                      if (_info != null) ...[
+                        const SizedBox(height: 12),
+                        Text(_info!, style: const TextStyle(color: Color(0xFF166534), fontWeight: FontWeight.w600)),
+                      ],
                       const SizedBox(height: 20),
-                      FilledButton.icon(onPressed: _login, icon: const Icon(Icons.login), label: const Text('Entrar')),
+                      FilledButton.icon(
+                        onPressed: _busy ? null : _submit,
+                        icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Icon(_signUpMode ? Icons.person_add_alt_1 : Icons.login),
+                        label: Text(_signUpMode ? 'Criar conta' : 'Entrar'),
+                      ),
+                      if (!widget.auth.isDemo)
+                        TextButton(
+                          onPressed: _busy ? null : () => setState(() {
+                            _signUpMode = !_signUpMode;
+                            _error = null;
+                            _info = null;
+                          }),
+                          child: Text(_signUpMode ? 'Já tenho conta' : 'Sou cliente e quero criar minha conta'),
+                        ),
+                      if (widget.auth.isDemo) ...[
                       const SizedBox(height: 24),
                       Text('CONTAS PARA TESTE', style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w800, letterSpacing: 1)),
                       const SizedBox(height: 10),
@@ -166,10 +185,11 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        'Acesso demonstrativo: as contas e os dados ficam somente neste aplicativo. A autenticação do Supabase ainda não está conectada.',
+                        'Modo demonstração: as contas e os dados ficam somente neste aplicativo. Configure SUPABASE_URL e SUPABASE_ANON_KEY para usar o banco.',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                       ),
+                      ],
                     ],
                   ),
                 ),

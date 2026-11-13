@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'config/supabase_config.dart';
 import 'data/app_store.dart';
+import 'data/supabase_app_store.dart';
+import 'models/app_user.dart';
+import 'services/auth_service.dart';
 import 'pages/client_portal_page.dart';
 import 'pages/customers_page.dart';
 import 'pages/dashboard_page.dart';
@@ -8,7 +13,11 @@ import 'pages/login_page.dart';
 import 'pages/orders_page.dart';
 import 'pages/parts_page.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (SupabaseConfig.isConfigured) {
+    await Supabase.initialize(url: SupabaseConfig.url, anonKey: SupabaseConfig.anonKey);
+  }
   runApp(const AutoFixProApp());
 }
 
@@ -20,11 +29,57 @@ class AutoFixProApp extends StatefulWidget {
 }
 
 class _AutoFixProAppState extends State<AutoFixProApp> {
-  final AppStore _store = AppStore();
-  DemoUser? _currentUser;
+  late final AuthService _auth;
+  late final AppStore _store;
+  AppUser? _currentUser;
+  bool _restoring = false;
 
-  void _login(DemoUser user) => setState(() => _currentUser = user);
-  void _logout() => setState(() => _currentUser = null);
+  @override
+  void initState() {
+    super.initState();
+    if (SupabaseConfig.isConfigured) {
+      final client = Supabase.instance.client;
+      _auth = SupabaseAuthService(client);
+      _store = SupabaseAppStore(client);
+      _restoring = true;
+      _restoreSession();
+    } else {
+      _auth = DemoAuthService();
+      _store = AppStore();
+    }
+  }
+
+  Future<void> _restoreSession() async {
+    AppUser? user;
+    try {
+      user = await _auth.restoreSession();
+      if (user != null) {
+        await _store.load();
+        _store.startRealtime();
+      }
+    } catch (_) {
+      user = null;
+      await _auth.signOut();
+    }
+    if (mounted) {
+      setState(() {
+        _currentUser = user;
+        _restoring = false;
+      });
+    }
+  }
+
+  Future<void> _login(AppUser user) async {
+    await _store.load();
+    _store.startRealtime();
+    if (mounted) setState(() => _currentUser = user);
+  }
+
+  Future<void> _logout() async {
+    _store.stopRealtime();
+    await _auth.signOut();
+    if (mounted) setState(() => _currentUser = null);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,8 +107,10 @@ class _AutoFixProAppState extends State<AutoFixProApp> {
         inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFD5DDE7))), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: navy, width: 1.5))),
         cardTheme: const CardThemeData(color: Colors.white, surfaceTintColor: Colors.white),
       ),
-      home: _currentUser == null
-          ? LoginPage(onLogin: _login)
+      home: _restoring
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : _currentUser == null
+          ? LoginPage(auth: _auth, onLogin: _login)
           : _currentUser!.isClient
               ? ClientPortalPage(store: _store, user: _currentUser!, onLogout: _logout)
               : AutoFixShell(store: _store, user: _currentUser!, onLogout: _logout),
@@ -70,7 +127,7 @@ class _AutoFixProAppState extends State<AutoFixProApp> {
 class AutoFixShell extends StatefulWidget {
   const AutoFixShell({super.key, required this.store, required this.user, required this.onLogout});
   final AppStore store;
-  final DemoUser user;
+  final AppUser user;
   final VoidCallback onLogout;
 
   @override

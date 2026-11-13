@@ -44,10 +44,10 @@ class OrdersPage extends StatelessWidget {
         const SizedBox(height: 8),
         Text('A OS será criada com status “Aguardando aprovação”. Peças podem ser adicionadas depois.', style: Theme.of(context).textTheme.bodySmall),
       ])))),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () {
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () async {
         if (!formKey.currentState!.validate()) return;
         try {
-          store.createOrder(vehicleId: vehicleId!, reportedDefect: defect.text, laborSubtotal: _parseOptional(labor.text)!);
+          await store.createOrder(vehicleId: vehicleId!, reportedDefect: defect.text, laborSubtotal: _parseOptional(labor.text)!);
           Navigator.pop(dialogContext);
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ordem de serviço criada.')));
         } on StateError catch (error) {
@@ -59,7 +59,7 @@ class OrdersPage extends StatelessWidget {
   }
 
   Future<void> _showOrderDetails(BuildContext context, String orderId) async {
-    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, setDialogState) {
+    await showDialog<void>(context: context, builder: (dialogContext) => AnimatedBuilder(animation: store, builder: (_, __) => StatefulBuilder(builder: (dialogContext, setDialogState) {
       final order = store.orders.firstWhere((item) => item.id == orderId);
       final vehicle = store.vehicleForOrder(order);
       final client = vehicle == null ? null : store.clientForVehicle(vehicle);
@@ -105,16 +105,17 @@ class OrdersPage extends StatelessWidget {
         ]))),
         actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Fechar'))],
       );
-    }));
+    })));
   }
 
-  void _perform(BuildContext context, VoidCallback action, VoidCallback refresh) {
+  Future<void> _perform(BuildContext context, Future<void> Function() action, VoidCallback refresh) async {
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      action();
+      await action();
       refresh();
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Alteração registrada.')));
+      messenger.showSnackBar(const SnackBar(content: Text('Alteração registrada.')));
     } on StateError catch (error) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message.toString())));
+      messenger.showSnackBar(SnackBar(content: Text(error.message.toString())));
     }
   }
 
@@ -136,10 +137,10 @@ class OrdersPage extends StatelessWidget {
         const SizedBox(height: 8),
         const Text('Nesta versão demonstrativa, o estoque é debitado ao incluir a peça na ordem de serviço.'),
       ]))),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () {
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () async {
         if (!formKey.currentState!.validate()) return;
         try {
-          store.addPartToOrder(orderId: orderId, partId: partId!, quantity: int.parse(quantity.text));
+          await store.addPartToOrder(orderId: orderId, partId: partId!, quantity: int.parse(quantity.text));
           Navigator.pop(dialogContext);
           refresh();
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Peça adicionada e estoque atualizado.')));
@@ -161,10 +162,10 @@ class OrdersPage extends StatelessWidget {
     await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
       title: const Text('Registrar pagamento'),
       content: SizedBox(width: 360, child: Form(key: formKey, child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Saldo pendente: ${money(pending)}'), const SizedBox(height: 12), TextFormField(controller: amount, decoration: const InputDecoration(labelText: 'Valor recebido (RS)', border: OutlineInputBorder()), keyboardType: const TextInputType.numberWithOptions(decimal: true), validator: (value) { final parsed = _parseOptional(value ?? ''); if (parsed == null || parsed <= 0) return 'Informe um valor válido'; if (parsed > pending + 0.001) return 'Não pode ultrapassar o saldo pendente'; return null; })]))),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () {
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () async {
         if (!formKey.currentState!.validate()) return;
         try {
-          store.recordPayment(orderId, _parseOptional(amount.text)!);
+          await store.recordPayment(orderId, _parseOptional(amount.text)!);
           Navigator.pop(dialogContext);
           refresh();
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pagamento registrado.')));
@@ -189,10 +190,10 @@ class OrdersPage extends StatelessWidget {
       ))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')),
-        FilledButton(onPressed: () {
+        FilledButton(onPressed: () async {
           if (!formKey.currentState!.validate()) return;
           try {
-            store.setLaborSubtotal(orderId, _parseOptional(amount.text)!);
+            await store.setLaborSubtotal(orderId, _parseOptional(amount.text)!);
             Navigator.pop(dialogContext);
             refresh();
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Valor da mão de obra atualizado.')));
@@ -210,7 +211,15 @@ class OrdersPage extends StatelessWidget {
     await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
       title: const Text('Laudo técnico'),
       content: SizedBox(width: 460, child: TextField(controller: report, maxLines: 5, decoration: const InputDecoration(labelText: 'Diagnóstico e observações', alignLabelWithHint: true, border: OutlineInputBorder()))),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () { store.setTechnicalReport(orderId, report.text); Navigator.pop(dialogContext); refresh(); }, child: const Text('Salvar'))],
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () async {
+        try {
+          await store.setTechnicalReport(orderId, report.text);
+          Navigator.pop(dialogContext);
+          refresh();
+        } on StateError catch (error) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message.toString())));
+        }
+      }, child: const Text('Salvar'))],
     ));
     report.dispose();
   }

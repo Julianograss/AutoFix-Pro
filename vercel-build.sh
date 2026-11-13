@@ -26,10 +26,16 @@ fi
 # 4. Instala dependências
 flutter pub get
 
-# 5. Gera build de produção
-flutter build web --release
+# 5. Credenciais do Supabase (defina em Vercel > Settings > Environment Variables)
+: "${SUPABASE_URL:?Defina a variável de ambiente SUPABASE_URL}"
+: "${SUPABASE_ANON_KEY:?Defina a variável de ambiente SUPABASE_ANON_KEY}"
 
-# 6. Verifica resultado
+# 6. Gera build de produção
+flutter build web --release \
+  --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+  --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+
+# 7. Verifica resultado
 test -f build/web/index.html
 
 echo "Build Flutter Web concluído!"

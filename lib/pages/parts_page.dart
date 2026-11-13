@@ -29,12 +29,13 @@ class PartsPage extends StatelessWidget {
     );
   }
 
-  void _adjustStock(BuildContext context, Part part, int delta) {
+  Future<void> _adjustStock(BuildContext context, Part part, int delta) async {
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      store.adjustStock(part.id, delta);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(delta > 0 ? 'Estoque de ${part.name} atualizado.' : 'Uma unidade de ${part.name} foi retirada do estoque.')));
+      await store.adjustStock(part.id, delta);
+      messenger.showSnackBar(SnackBar(content: Text(delta > 0 ? 'Estoque de ${part.name} atualizado.' : 'Uma unidade de ${part.name} foi retirada do estoque.')));
     } on StateError catch (error) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message.toString())));
+      messenger.showSnackBar(SnackBar(content: Text(error.message.toString())));
     }
   }
 
@@ -55,10 +56,10 @@ class PartsPage extends StatelessWidget {
         const SizedBox(height: 10),
         Row(children: [Expanded(child: _field(stock, 'Estoque atual', number: true, integer: true)), const SizedBox(width: 10), Expanded(child: _field(minimum, 'Estoque mínimo', number: true, integer: true))]),
       ])))),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () {
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () async {
         if (!formKey.currentState!.validate()) return;
         try {
-          store.addPart(name: name.text, sku: sku.text, costPrice: _parseNumber(cost.text), salePrice: _parseNumber(price.text), stock: int.parse(stock.text), minimumStock: int.parse(minimum.text));
+          await store.addPart(name: name.text, sku: sku.text, costPrice: _parseNumber(cost.text), salePrice: _parseNumber(price.text), stock: int.parse(stock.text), minimumStock: int.parse(minimum.text));
           Navigator.pop(dialogContext);
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Peça cadastrada com sucesso.')));
         } on StateError catch (error) {

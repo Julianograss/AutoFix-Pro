@@ -24,15 +24,21 @@ class _OrderChatDialogState extends State<OrderChatDialog> {
   final _messageController = TextEditingController();
   final _scrollController = ScrollController();
 
-  void _send() {
+  Future<void> _send() async {
     final message = _messageController.text.trim();
     if (message.isEmpty) return;
-    widget.store.sendMessage(
-      orderId: widget.orderId,
-      senderName: widget.senderName,
-      senderRole: widget.senderRole,
-      message: message,
-    );
+    try {
+      await widget.store.sendMessage(
+        orderId: widget.orderId,
+        senderName: widget.senderName,
+        senderRole: widget.senderRole,
+        message: message,
+      );
+    } on StateError catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message.toString())));
+      return;
+    }
+    if (!mounted) return;
     _messageController.clear();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {

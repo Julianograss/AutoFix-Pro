@@ -51,10 +51,10 @@ class CustomersPage extends StatelessWidget {
         _textField(cpf, 'CPF'), const SizedBox(height: 10),
         _textField(address, 'Endereço'),
       ])))),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () {
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () async {
         if (!formKey.currentState!.validate()) return;
         try {
-          store.addClient(name: name.text, phone: phone.text, email: email.text, cpf: cpf.text, address: address.text);
+          await store.addClient(name: name.text, phone: phone.text, email: email.text, cpf: cpf.text, address: address.text);
           Navigator.pop(dialogContext);
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cliente cadastrado com sucesso.')));
         } on StateError catch (error) {
@@ -81,10 +81,10 @@ class CustomersPage extends StatelessWidget {
         Row(children: [Expanded(child: _textField(brand, 'Marca', required: true)), const SizedBox(width: 10), Expanded(child: _textField(model, 'Modelo', required: true))]),
         const SizedBox(height: 10), Row(children: [Expanded(child: _textField(year, 'Ano', required: true, number: true, integer: true)), const SizedBox(width: 10), Expanded(child: _textField(km, 'Quilometragem', required: true, number: true, integer: true))]),
       ])))),
-      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () {
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')), FilledButton(onPressed: () async {
         if (!formKey.currentState!.validate()) return;
         try {
-          store.addVehicle(clientId: clientId!, plate: plate.text, brand: brand.text, model: model.text, year: int.parse(year.text), kilometers: int.parse(km.text));
+          await store.addVehicle(clientId: clientId!, plate: plate.text, brand: brand.text, model: model.text, year: int.parse(year.text), kilometers: int.parse(km.text));
           Navigator.pop(dialogContext);
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Veículo cadastrado com sucesso.')));
         } on StateError catch (error) {

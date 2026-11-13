@@ -8,3 +8,6 @@ build/
 .idea/
 .vscode/
 coverage/
+
+# Credenciais locais do Supabase
+env.json

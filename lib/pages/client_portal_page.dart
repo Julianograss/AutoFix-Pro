@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/app_store.dart';
 import '../models/service_order.dart';
 import '../models/vehicle.dart';
-import 'login_page.dart';
+import '../models/app_user.dart';
 import 'order_chat_dialog.dart';
 
 class ClientPortalPage extends StatelessWidget {
@@ -15,7 +15,7 @@ class ClientPortalPage extends StatelessWidget {
   });
 
   final AppStore store;
-  final DemoUser user;
+  final AppUser user;
   final VoidCallback onLogout;
 
   @override
@@ -148,10 +148,10 @@ class ClientPortalPage extends StatelessWidget {
         ]))),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancelar')),
-          FilledButton.icon(onPressed: () {
+          FilledButton.icon(onPressed: () async {
             if (!formKey.currentState!.validate()) return;
             try {
-              final order = store.createClientRequest(clientId: clientId, vehicleId: selectedVehicleId, reportedDefect: defectController.text);
+              final order = await store.createClientRequest(clientId: clientId, vehicleId: selectedVehicleId, reportedDefect: defectController.text);
               Navigator.pop(dialogContext);
               ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Solicitação ${order.protocol} enviada à oficina.')));
             } on StateError catch (error) {
@@ -164,10 +164,11 @@ class ClientPortalPage extends StatelessWidget {
     defectController.dispose();
   }
 
-  Future<void> _showOrderDetails(BuildContext context, AppStore store, ServiceOrder order, String clientName) async {
+  Future<void> _showOrderDetails(BuildContext context, AppStore store, ServiceOrder initialOrder, String clientName) async {
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, setDialogState) {
+      builder: (dialogContext) => AnimatedBuilder(animation: store, builder: (_, __) => StatefulBuilder(builder: (dialogContext, setDialogState) {
+        final order = store.orders.firstWhere((item) => item.id == initialOrder.id, orElse: () => initialOrder);
         final vehicle = store.vehicleForOrder(order);
         final updates = store.updatesForOrder(order.id).reversed.toList();
         final waitingQuote = order.status == OrderStatus.awaitingApproval && order.total > 0;
@@ -211,13 +212,14 @@ class ClientPortalPage extends StatelessWidget {
               if (waitingQuote && !order.quoteApproved && !order.quoteDeclined) ...[
                 const SizedBox(height: 10),
                 SizedBox(width: double.infinity, child: FilledButton.icon(
-                  onPressed: order.total <= 0 ? null : () {
+                  onPressed: order.total <= 0 ? null : () async {
+                    final messenger = ScaffoldMessenger.of(context);
                     try {
-                      store.approveQuoteAndStart(order.id);
+                      await store.approveQuoteAndStart(order.id);
                       setDialogState(() {});
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Orçamento aprovado. A oficina já pode iniciar o serviço.')));
+                      messenger.showSnackBar(const SnackBar(content: Text('Orçamento aprovado. A oficina já pode iniciar o serviço.')));
                     } on StateError catch (error) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message.toString())));
+                      messenger.showSnackBar(SnackBar(content: Text(error.message.toString())));
                     }
                   },
                   icon: const Icon(Icons.check_circle_outline),
@@ -234,7 +236,7 @@ class ClientPortalPage extends StatelessWidget {
           ),
           actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Fechar'))],
         );
-      }),
+      })),
     );
   }
 
@@ -245,9 +247,9 @@ class ClientPortalPage extends StatelessWidget {
       content: SizedBox(width: 420, child: TextField(controller: reason, maxLines: 3, decoration: const InputDecoration(labelText: 'Motivo ou observação', border: OutlineInputBorder(), alignLabelWithHint: true))),
       actions: [
         TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Voltar')),
-        FilledButton(onPressed: () {
+        FilledButton(onPressed: () async {
           try {
-            store.declineQuote(order.id, reason.text);
+            await store.declineQuote(order.id, reason.text);
             Navigator.pop(dialogContext);
             refresh();
           } on StateError catch (error) {

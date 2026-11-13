@@ -6,12 +6,41 @@ import '../models/part.dart';
 import '../models/service_order.dart';
 import '../models/vehicle.dart';
 
-/// Estado demonstrativo da aplicação.
-/// Nesta primeira versão os dados existem em memória e são reiniciados ao fechar o app.
-/// A estrutura está separada para facilitar a substituição por um repositório Supabase/API.
+/// Estado da aplicação.
+/// Esta classe é a implementação em memória (modo demonstração e testes).
+/// Com o Supabase configurado, `SupabaseAppStore` a estende e grava no banco.
+/// Todas as operações que alteram dados são assíncronas.
 class AppStore extends ChangeNotifier {
-  AppStore() {
-    _seedDemoData();
+  AppStore({bool seedDemoData = true}) {
+    if (seedDemoData) _seedDemoData();
+  }
+
+  /// Carrega os dados do backend (sem efeito no modo em memória).
+  Future<void> load() async {}
+
+  /// Assina atualizações em tempo real (sem efeito no modo em memória).
+  void startRealtime() {}
+
+  /// Encerra as assinaturas e limpa os dados ao sair da conta.
+  void stopRealtime() {}
+
+  /// Usado pelas subclasses para trocar todo o conteúdo carregado.
+  @protected
+  void replaceData({
+    required List<Client> clients,
+    required List<Vehicle> vehicles,
+    required List<Part> parts,
+    required List<ServiceOrder> orders,
+    required Map<String, List<OrderMessage>> messages,
+    required Map<String, List<OrderUpdate>> updates,
+  }) {
+    this.clients..clear()..addAll(clients);
+    this.vehicles..clear()..addAll(vehicles);
+    this.parts..clear()..addAll(parts);
+    this.orders..clear()..addAll(orders);
+    _messages..clear()..addAll(messages);
+    _updates..clear()..addAll(updates);
+    notifyListeners();
   }
 
   final List<Client> clients = [];
@@ -54,13 +83,13 @@ class AppStore extends ChangeNotifier {
     orders.add(order);
     _addUpdate(order.id, 'Solicitação recebida', 'A oficina recebeu a solicitação e está analisando o atendimento.', 'Sistema');
     _addUpdate(order.id, 'Orçamento preparado', 'O orçamento demonstrativo está disponível para consulta do cliente.', 'Oficina');
-    sendMessage(
+    _appendMessage(
       orderId: order.id,
       senderName: 'AutoFix Pro',
       senderRole: 'staff',
       message: 'Olá, Mariana! Recebemos seu veículo. Você pode acompanhar esta ordem e conversar conosco por aqui.',
     );
-    sendMessage(
+    _appendMessage(
       orderId: order.id,
       senderName: 'Mariana Costa',
       senderRole: 'client',
@@ -94,7 +123,16 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void sendMessage({
+  Future<void> sendMessage({
+    required String orderId,
+    required String senderName,
+    required String senderRole,
+    required String message,
+  }) async {
+    _appendMessage(orderId: orderId, senderName: senderName, senderRole: senderRole, message: message);
+  }
+
+  void _appendMessage({
     required String orderId,
     required String senderName,
     required String senderRole,
@@ -114,16 +152,16 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  ServiceOrder createClientRequest({required String clientId, required String vehicleId, required String reportedDefect}) {
+  Future<ServiceOrder> createClientRequest({required String clientId, required String vehicleId, required String reportedDefect}) async {
     final matchingVehicles = vehicles.where((item) => item.id == vehicleId && item.clientId == clientId);
     if (matchingVehicles.isEmpty) throw StateError('Selecione um veículo cadastrado na sua conta.');
-    final order = createOrder(vehicleId: vehicleId, reportedDefect: reportedDefect, laborSubtotal: 0);
+    final order = await createOrder(vehicleId: vehicleId, reportedDefect: reportedDefect, laborSubtotal: 0);
     _addUpdate(order.id, 'Solicitação enviada', 'O cliente enviou uma solicitação e aguarda a avaliação da oficina.', 'Cliente');
-    sendMessage(orderId: order.id, senderName: 'Cliente', senderRole: 'client', message: 'Olá! Abri esta solicitação: ${reportedDefect.trim()}');
+    _appendMessage(orderId: order.id, senderName: 'Cliente', senderRole: 'client', message: 'Olá! Abri esta solicitação: ${reportedDefect.trim()}');
     return order;
   }
 
-  void declineQuote(String orderId, String reason) {
+  Future<void> declineQuote(String orderId, String reason) async {
     final order = orders.firstWhere((item) => item.id == orderId);
     if (order.status != OrderStatus.awaitingApproval) throw StateError('Esta ordem não está aguardando aprovação.');
     if (order.total <= 0) throw StateError('A oficina ainda não enviou um orçamento com valor.');
@@ -131,7 +169,7 @@ class AppStore extends ChangeNotifier {
     order.quoteDeclined = true;
     order.quoteDeclineReason = reason.trim();
     _addUpdate(order.id, 'Orçamento recusado', 'O cliente recusou o orçamento: ${reason.trim()}', 'Cliente');
-    sendMessage(orderId: order.id, senderName: 'Cliente', senderRole: 'client', message: 'Não aprovei o orçamento. Motivo: ${reason.trim()}');
+    _appendMessage(orderId: order.id, senderName: 'Cliente', senderRole: 'client', message: 'Não aprovei o orçamento. Motivo: ${reason.trim()}');
     notifyListeners();
   }
 
@@ -149,7 +187,7 @@ class AppStore extends ChangeNotifier {
     return null;
   }
 
-  void addClient({required String name, required String phone, String email = '', String cpf = '', String address = ''}) {
+  Future<void> addClient({required String name, required String phone, String email = '', String cpf = '', String address = ''}) async {
     if (name.trim().isEmpty || phone.trim().isEmpty) {
       throw StateError('Informe o nome e o telefone do cliente.');
     }
@@ -157,7 +195,7 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void addVehicle({required String clientId, required String plate, required String brand, required String model, required int year, required int kilometers}) {
+  Future<void> addVehicle({required String clientId, required String plate, required String brand, required String model, required int year, required int kilometers}) async {
     final normalizedPlate = plate.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
     if (clients.every((client) => client.id != clientId)) throw StateError('Selecione um cliente válido.');
     if (normalizedPlate.isEmpty || brand.trim().isEmpty || model.trim().isEmpty) throw StateError('Preencha placa, marca e modelo.');
@@ -168,7 +206,7 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void addPart({required String name, required String sku, required double costPrice, required double salePrice, required int stock, required int minimumStock}) {
+  Future<void> addPart({required String name, required String sku, required double costPrice, required double salePrice, required int stock, required int minimumStock}) async {
     if (name.trim().isEmpty || sku.trim().isEmpty) throw StateError('Informe o nome e o SKU da peça.');
     if (costPrice < 0 || salePrice < 0 || stock < 0 || minimumStock < 0) throw StateError('Os valores e quantidades não podem ser negativos.');
     if (parts.any((part) => part.sku.toLowerCase() == sku.trim().toLowerCase())) throw StateError('Já existe uma peça com esse SKU.');
@@ -176,14 +214,14 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void adjustStock(String partId, int delta) {
+  Future<void> adjustStock(String partId, int delta) async {
     final part = parts.firstWhere((item) => item.id == partId);
     if (part.stock + delta < 0) throw StateError('O estoque não pode ficar negativo.');
     part.stock += delta;
     notifyListeners();
   }
 
-  ServiceOrder createOrder({required String vehicleId, required String reportedDefect, required double laborSubtotal}) {
+  Future<ServiceOrder> createOrder({required String vehicleId, required String reportedDefect, required double laborSubtotal}) async {
     if (vehicles.every((vehicle) => vehicle.id != vehicleId)) throw StateError('Selecione um veículo válido.');
     if (reportedDefect.trim().isEmpty) throw StateError('Informe o defeito relatado.');
     if (laborSubtotal < 0) throw StateError('O valor da mão de obra não pode ser negativo.');
@@ -203,7 +241,7 @@ class AppStore extends ChangeNotifier {
 
   /// Regra 1: a peça é debitada no momento em que é incluída na OS.
   /// Se não houver saldo suficiente, a operação é bloqueada e nada é alterado.
-  void addPartToOrder({required String orderId, required String partId, required int quantity}) {
+  Future<void> addPartToOrder({required String orderId, required String partId, required int quantity}) async {
     if (quantity <= 0) throw StateError('A quantidade deve ser maior que zero.');
     final order = orders.firstWhere((item) => item.id == orderId);
     if (![OrderStatus.awaitingApproval, OrderStatus.inProgress, OrderStatus.waitingForParts].contains(order.status)) {
@@ -226,7 +264,7 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Regra 2: grava o total exato da OS e só então permite iniciar a execução.
-  void approveQuoteAndStart(String orderId) {
+  Future<void> approveQuoteAndStart(String orderId) async {
     final order = orders.firstWhere((item) => item.id == orderId);
     if (order.status != OrderStatus.awaitingApproval) throw StateError('A OS não está aguardando aprovação.');
     if (order.total <= 0) throw StateError('A oficina ainda não enviou um orçamento com valor.');
@@ -241,14 +279,14 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setTechnicalReport(String orderId, String report) {
+  Future<void> setTechnicalReport(String orderId, String report) async {
     final order = orders.firstWhere((item) => item.id == orderId);
     order.technicalReport = report.trim();
     _addUpdate(order.id, 'Diagnóstico atualizado', report.trim().isEmpty ? 'O laudo técnico foi atualizado.' : report.trim(), 'Oficina');
     notifyListeners();
   }
 
-  void setLaborSubtotal(String orderId, double amount) {
+  Future<void> setLaborSubtotal(String orderId, double amount) async {
     if (amount < 0) throw StateError('A mão de obra não pode ter valor negativo.');
     final order = orders.firstWhere((item) => item.id == orderId);
     if (order.quoteApproved || order.status != OrderStatus.awaitingApproval) {
@@ -262,7 +300,7 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setWaitingForParts(String orderId) {
+  Future<void> setWaitingForParts(String orderId) async {
     final order = orders.firstWhere((item) => item.id == orderId);
     if (order.status != OrderStatus.inProgress) {
       throw StateError('Somente uma OS em execução pode aguardar peças.');
@@ -272,7 +310,7 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void markReadyForDelivery(String orderId) {
+  Future<void> markReadyForDelivery(String orderId) async {
     final order = orders.firstWhere((item) => item.id == orderId);
     if (!order.quoteApproved || order.hasUnapprovedItems) throw StateError('A OS possui orçamento ou itens sem aprovação.');
     if (order.status != OrderStatus.inProgress && order.status != OrderStatus.waitingForParts) {
@@ -283,7 +321,7 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void recordPayment(String orderId, double amount) {
+  Future<void> recordPayment(String orderId, double amount) async {
     if (amount <= 0) throw StateError('Informe um valor de pagamento maior que zero.');
     final order = orders.firstWhere((item) => item.id == orderId);
     if (!order.quoteApproved) throw StateError('Aprove o orçamento antes de registrar o pagamento.');
@@ -294,7 +332,7 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Regra 3: não conclui se houver saldo pendente ou orçamento/itens não aprovados.
-  void completeAndDeliver(String orderId) {
+  Future<void> completeAndDeliver(String orderId) async {
     final order = orders.firstWhere((item) => item.id == orderId);
     if (!order.quoteApproved || order.hasUnapprovedItems) throw StateError('Não é possível concluir: existe orçamento ou item sem aprovação.');
     if (order.pendingAmount > 0.009) throw StateError('Não é possível concluir: falta receber ${money(order.pendingAmount)}.');

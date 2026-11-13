@@ -20,7 +20,24 @@ Aplicativo de demonstração para gestão de uma oficina automotiva, criado a pa
 
 Esta primeira versão usa uma classe `AppStore` com dados de demonstração em memória. Ela é adequada para iniciar o desenvolvimento e testar o fluxo, mas os dados são reiniciados ao encerrar o aplicativo. **Ainda não há conexão ativa com banco de dados.**
 
-O arquivo `database/autofix_schema.sql` contém uma base PostgreSQL/Supabase para a etapa de persistência, incluindo tabelas, baixa de estoque por trigger e validações das transições de status. Antes de colocar o sistema em produção, será necessário configurar a autenticação, as políticas RLS e conectar os repositórios do Flutter ao backend.
+## Conexão com o Supabase
+
+O app usa o Supabase (Auth + Postgres + Realtime). Sem as credenciais ele abre em **modo demonstração** (dados em memória).
+
+1. No **SQL Editor** do Supabase, execute em ordem:
+   1. `database/01_AutoFix_Pro_Supabase.sql` (tabelas, regras, RLS)
+   2. `database/02_integracao_app.sql` (portal do cliente, chat, andamento e funções usadas pelo app)
+2. Crie seu usuário em **Authentication > Users** e torne-o administrador (comando no final do `02_integracao_app.sql`).
+3. Em **Authentication > Providers > Email**, mantenha a **confirmação de e-mail ativada** (o vínculo cliente ↔ conta depende disso).
+4. Copie `env.example.json` para `env.json` e preencha `SUPABASE_URL` e `SUPABASE_ANON_KEY` (Project Settings > API; use somente a chave **anon**).
+5. Rode: `flutter pub get` e `flutter run --dart-define-from-file=env.json`.
+
+Clientes: a oficina cadastra o cliente (com e-mail) e o cliente cria a conta pela tela de login com o mesmo e-mail; o vínculo é feito automaticamente no primeiro acesso.
+
+Deploy na Vercel: defina `SUPABASE_URL` e `SUPABASE_ANON_KEY` em *Environment Variables* (o `vercel-build.sh` falha sem elas).
+
+> `database/autofix_schema.sql` é a versão antiga do esquema e não deve ser usada junto com os arquivos acima.
+
 
 ## Como abrir no computador
 
@@ -56,7 +73,9 @@ lib/
     customers_page.dart
     orders_page.dart
 database/
-  autofix_schema.sql
+  autofix_schema.sql        (antigo)
+  01_AutoFix_Pro_Supabase.sql
+  02_integracao_app.sql
 test/
   app_store_test.dart
 ```
