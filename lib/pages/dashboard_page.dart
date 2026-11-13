@@ -51,16 +51,6 @@ class DashboardPage extends StatelessWidget {
             }
             return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(flex: 3, child: recent), const SizedBox(width: 16), Expanded(flex: 2, child: quick)]);
           }),
-          const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(color: theme.colorScheme.primaryContainer.withOpacity(.55), borderRadius: BorderRadius.circular(16)),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Icon(Icons.info_outline, color: theme.colorScheme.primary),
-              const SizedBox(width: 12),
-              Expanded(child: Text('Versão demonstrativa: os registros estão em memória. Ao fechar o aplicativo, os dados de exemplo são restaurados. A integração com banco de dados é uma próxima etapa.', style: theme.textTheme.bodyMedium)),
-            ]),
-          ),
         ],
       ),
     );

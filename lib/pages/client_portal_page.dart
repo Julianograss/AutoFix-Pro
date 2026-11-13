@@ -103,8 +103,6 @@ class ClientPortalPage extends StatelessWidget {
                       vehicle: store.vehicleForOrder(order),
                       onOpen: () => _showOrderDetails(context, store, order, client.name),
                     )),
-                  const SizedBox(height: 18),
-                  Text('Versão demonstrativa: mensagens e alterações ficam em memória e são apagadas ao fechar o aplicativo.', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                 ]),
               ),
             ),

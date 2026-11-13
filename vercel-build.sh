@@ -47,8 +47,8 @@ flutter pub get
 
 echo "Gerando build Flutter Web..."
 flutter build web --release \
-  --dart-define="SUPABASE_URL=${https://aadwxblonbgyhpahwzfr.supabase.co}" \
-  --dart-define="SUPABASE_ANON_KEY=${sb_publishable_TDn908OknR9siH9OL-nN6Q_zObR4LU8}"
+  --dart-define="SUPABASE_URL=${SUPABASE_URL}" \
+  --dart-define="SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}"
 
 if [[ ! -s "build/web/index.html" ]]; then
   echo "ERRO: build/web/index.html não foi gerado."
